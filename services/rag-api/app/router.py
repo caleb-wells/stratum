@@ -57,13 +57,11 @@ def route(messages: list[dict], project: dict) -> Route:
     question = _conversation(messages[-1:], 1).split(": ", 1)[-1]
     fallback = Route(local, True, [question[:400]], True, question[:600], fallback=True)
     try:
-        resp = bedrock.claude().messages.create(
-            model=config.ROUTER_MODEL, max_tokens=1500,
-            system=PROMPT.format(project=proj.describe(project), valid=", ".join(local),
-                                 parameters="; ".join(f"{k} ({v[0]})" for k, v in matrix.PARAMETERS.items())),
-            messages=[{"role": "user", "content": _conversation(messages)}],
-        )
-        text = "".join(b.text for b in resp.content if b.type == "text")
+        text = bedrock.converse(
+            config.ROUTER_MODEL,
+            PROMPT.format(project=proj.describe(project), valid=", ".join(local),
+                          parameters="; ".join(f"{k} ({v[0]})" for k, v in matrix.PARAMETERS.items())),
+            [{"role": "user", "content": _conversation(messages)}], 1500)["text"]
         data = json.loads(re.search(r"\{.*\}", text, re.S).group(0))
         chosen = [j for j in data.get("jurisdictions", []) if j in local] or local
         queries = [q.strip() for q in data.get("queries", []) if isinstance(q, str) and q.strip()][:3]

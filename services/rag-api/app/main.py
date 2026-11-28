@@ -31,7 +31,7 @@ def require_key(x_api_key: str = Header(default="")):
 
 class ChatRequest(BaseModel):
     mode: str = "scoped"
-    model: str = "opus"
+    model: str = config.DEFAULT_ANSWER_MODEL
     messages: list[dict]
     project_id: str = "wasatch-front-portfolio"
 

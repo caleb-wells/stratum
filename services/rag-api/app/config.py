@@ -13,14 +13,14 @@ INTERNAL_API_KEY = os.getenv("INTERNAL_API_KEY", "dev-key")
 EMBED_MODEL = os.getenv("EMBED_MODEL", "amazon.titan-embed-text-v2:0")
 EMBED_DIMS = 1024
 RERANK_MODEL = os.getenv("RERANK_MODEL", "cohere.rerank-v3-5:0")
-ROUTER_MODEL = os.getenv("ROUTER_MODEL", "us.anthropic.claude-haiku-5-5")
+ROUTER_MODEL = os.getenv("ROUTER_MODEL", "us.amazon.nova-2-lite-v1:0")
 
 ANSWER_MODELS = {
-    "opus": os.getenv("OPUS_MODEL", "us.anthropic.claude-opus-5-5"),
-    "fable": os.getenv("FABLE_MODEL", "us.anthropic.claude-fable-5-2"),
+    "nova-pro": "us.amazon.nova-pro-v1:0",
+    "nova-2-lite": "us.amazon.nova-2-lite-v1:0",
 }
-ANSWER_EFFORT = os.getenv("ANSWER_EFFORT", "medium")
-MAX_OUTPUT_TOKENS = int(os.getenv("MAX_OUTPUT_TOKENS", "6000"))
+DEFAULT_ANSWER_MODEL = os.getenv("ANSWER_MODEL", "nova-pro")
+MAX_OUTPUT_TOKENS = int(os.getenv("MAX_OUTPUT_TOKENS", "5000"))
 
 # Retrieval knobs.
 CANDIDATES_PER_SEARCH = 20     # per jurisdiction, per search type, per query

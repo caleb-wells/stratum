@@ -51,7 +51,6 @@ services:
       CHAINLIT_URL: ${SITE_URL:-http://localhost:3000}
       RAG_API_URL: http://rag-api:8000
       RAG_API_KEY: ${INTERNAL_API_KEY}
-      ENABLE_FABLE: ${ENABLE_FABLE:-false}
       # Accounts. There is no self-registration; these are the only two logins.
       ADMIN_EMAIL: ${ADMIN_EMAIL:?set ADMIN_EMAIL}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD}

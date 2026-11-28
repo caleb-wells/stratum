@@ -97,12 +97,10 @@ def extract() -> dict:
         mine = [c for c in chunks if c.jurisdiction == jid]
         text = "\n\n".join(f"### {n} | {c.section_path} | p. {c.page_start}\n{c.text}"
                            for n, c in enumerate(mine))
-        resp = bedrock.claude().messages.create(
-            model=config.ANSWER_MODELS["opus"], max_tokens=6000,
-            output_config={"effort": "high"},
-            messages=[{"role": "user", "content": EXTRACT.format(
-                name=info["name"], parameters=listing, text=text)}])
-        raw = "".join(b.text for b in resp.content if b.type == "text")
+        raw = bedrock.converse(
+            config.ANSWER_MODELS[config.DEFAULT_ANSWER_MODEL], "",
+            [{"role": "user", "content": EXTRACT.format(name=info["name"], parameters=listing, text=text)}],
+            config.MAX_OUTPUT_TOKENS)["text"]
         data = json.loads(re.search(r"\{.*\}", raw, re.S).group(0))
         cells[jid] = {}
         for pid in PARAMETERS:

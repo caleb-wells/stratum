@@ -18,7 +18,6 @@ export interface StratumStackProps extends cdk.StackProps {
   adminName: string;
   guestEmail: string;
   guestName: string;
-  enableFable: boolean;
   monthlyBudgetUsd: number;
   dailyTokenLimit: number;
   instanceType: string;
@@ -76,14 +75,14 @@ export class StratumStack extends cdk.Stack {
     bundle.grantRead(role);
     backups.grantReadWrite(role);
 
-    const claude = ["claude-opus-5-5", "claude-fable-5-2", "claude-haiku-5-5"];
+    const nova = ["nova-pro-v1:0", "nova-2-lite-v1:0"];        // answering and routing
     const usRegions = ["us-east-1", "us-east-2", "us-west-2"];   // where the US inference profiles route
     role.addToPolicy(new iam.PolicyStatement({
       sid: "InvokeOnlyTheModelsThisDemoUses",
       actions: ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],
       resources: [
-        ...claude.map((m) => `arn:aws:bedrock:${this.region}:${this.account}:inference-profile/us.anthropic.${m}`),
-        ...claude.flatMap((m) => usRegions.map((r) => `arn:aws:bedrock:${r}::foundation-model/anthropic.${m}`)),
+        ...nova.map((m) => `arn:aws:bedrock:${this.region}:${this.account}:inference-profile/us.amazon.${m}`),
+        ...nova.flatMap((m) => usRegions.map((r) => `arn:aws:bedrock:${r}::foundation-model/amazon.${m}`)),
         `arn:aws:bedrock:${this.region}::foundation-model/amazon.titan-embed-text-v2:0`,
         `arn:aws:bedrock:${this.region}::foundation-model/cohere.rerank-v3-5:0`,
       ],
@@ -110,7 +109,6 @@ export class StratumStack extends cdk.Stack {
         `ADMIN_NAME="${props.adminName}"`,
         `DEMO_EMAIL=${props.guestEmail}`,
         `DEMO_NAME="${props.guestName}"`,
-        `ENABLE_FABLE=${props.enableFable}`,
         `DAILY_TOKEN_LIMIT=${props.dailyTokenLimit}`,
         `AWS_REGION=${this.region}`,
       ].join("\n"),

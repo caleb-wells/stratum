@@ -11,7 +11,8 @@ COPY corpus /srv/corpus
 COPY eval/questions.yaml eval/run.py /srv/eval/
 COPY services/rag-api/app ./app
 
-RUN useradd --system --uid 10001 app && mkdir -p /srv/eval/results && chown -R app /srv/corpus /srv/eval
+# a+rX: the build machine's permissions must not decide whether the app can read its own files
+RUN useradd --system --uid 10001 app && mkdir -p /srv/eval/results && chown -R app /srv/corpus /srv/eval && chmod -R a+rX /srv
 USER app
 
 EXPOSE 8000

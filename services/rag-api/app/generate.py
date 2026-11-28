@@ -8,6 +8,7 @@ Events yielded: {"type": "status"|"sources"|"delta"|"cite"|"done"|"error", ...}
 """
 from __future__ import annotations
 
+import re
 import time
 from typing import AsyncIterator
 
@@ -19,17 +20,18 @@ SYSTEM_GROUNDED = """You are a geotechnical engineering assistant helping a cons
 
 {project}
 
-You are given source passages as documents. Each document title starts with the jurisdiction it belongs to.
+You are given numbered source passages. Each source's title starts with the jurisdiction it belongs to.
 
 Rules:
 - Requirements are jurisdiction-specific. State each jurisdiction's requirement separately and name the jurisdiction every time. Never apply one jurisdiction's requirement to another jurisdiction's site.
-- Use only the provided documents for requirements, numbers, methods and definitions. Quote numbers and named methods exactly as written.
-- If the documents for a jurisdiction do not address the point, say plainly that the loaded documents for that jurisdiction do not specify it. Do not fill the gap from another jurisdiction, from statewide guidance, or from general knowledge.
-- Documents titled "Requirements matrix" are key values taken once from that city's full code, each with the sentence it came from. On those points they are complete: state the value exactly as given, and if an entry says the code does not specify something, say so even if no other passage mentions it.
-- Documents from the Utah Geological Survey are statewide guidance, not local law. Use them for context and label them as guidance.
+- Use only the provided sources for requirements, numbers, methods and definitions. Quote numbers and named methods exactly as written.
+- If the sources for a jurisdiction do not address the point, say plainly that the loaded documents for that jurisdiction do not specify it. Do not fill the gap from another jurisdiction, from statewide guidance, or from general knowledge.
+- Sources titled "Requirements matrix" are key values taken once from that city's full code, each with the sentence it came from. On those points they are complete: state the value exactly as given, and if an entry says the code does not specify something, say so even if no other passage mentions it.
+- Sources from the Utah Geological Survey are statewide guidance, not local law. Use them for context and label them as guidance.
 - When jurisdictions differ, show the difference directly; a compact table is welcome when comparing three or more items.
 - Wording: refer to each authority by its name (for example "Draper City") or as "the city" or "the local code". Use the word "jurisdiction" sparingly, at most once or twice in an answer.
-- Be concise and practical. Write for a practicing geotechnical engineer. Do not add a list of sources at the end; citations are attached automatically.
+- Be concise and practical. Write for a practicing geotechnical engineer. Do not add a list of sources at the end.
+{cite}
 - This is decision support. Where a requirement drives design, remind the reader once, briefly, to confirm against the currently adopted code."""
 
 # The naive baseline is what a typical RAG setup looks like: one pooled search on the raw
@@ -38,7 +40,8 @@ SYSTEM_NAIVE = """You are a geotechnical engineering assistant helping a consult
 
 {project}
 
-Answer the question using the provided documents. Be concise and practical. Write for a practicing geotechnical engineer. Do not add a list of sources at the end; citations are attached automatically."""
+Answer the question using the provided sources. Be concise and practical. Write for a practicing geotechnical engineer. Do not add a list of sources at the end.
+{cite}"""
 
 SYSTEM_NONE = """You are a geotechnical engineering assistant helping a consulting firm prepare geologic-hazard and geotechnical reports for a project whose sites fall under different local jurisdictions.
 
@@ -46,19 +49,26 @@ SYSTEM_NONE = """You are a geotechnical engineering assistant helping a consulti
 
 Answer from your own knowledge. Be concise and practical. Write for a practicing geotechnical engineer."""
 
+# Both retrieval setups get the same citing instruction, so they differ only in what is retrieved.
+CITE_RULE = ("- Cite as you write: directly after each statement taken from a source, put that source's "
+             "marker in square brackets, exactly as given, for example [S3] or [S3][S7]. Use only markers "
+             "of sources you were given, and do not cite a source for something it does not say.")
+
+# [S3], [S3, S7] or [S3][S7]; anything else in square brackets is ordinary text.
+MARKER = re.compile(r"\[\s*S\d+(?:\s*,\s*S\d+)*\s*\]")
+
 LIMIT_MESSAGE = ("The daily usage limit for this demo has been reached. It resets at midnight UTC. "
                  "Please try again tomorrow, or contact Caleb to raise the limit.")
 
 
-def _document(p: Passage, plain: bool = False) -> dict:
+def _source_block(n: int, p: Passage, plain: bool = False) -> str:
+    """One passage as the model sees it, under the marker it must cite it by."""
     if plain:       # baseline: the document's own title and section, as a typical pipeline would pass
-        return {"type": "document", "title": f"{p.doc_title} | {p.section_path}"[:480],
-                "citations": {"enabled": True},
-                "source": {"type": "text", "media_type": "text/plain", "data": p.text}}
-    return {"type": "document", "title": p.title[:480], "citations": {"enabled": True},
-            "context": f"Source: {p.doc_title}. Pages {p.page_start}-{p.page_end}. "
-                       f"{'Statewide guidance, not local law.' if p.layer == 'state' else 'Local requirement.'}",
-            "source": {"type": "text", "media_type": "text/plain", "data": p.text}}
+        head = f"[S{n}] {p.doc_title} | {p.section_path}"[:480]
+    else:
+        kind = "Statewide guidance, not local law." if p.layer == "state" else "Local requirement."
+        head = f"[S{n}] {p.title[:480]}\n({p.doc_title}, pages {p.page_start}-{p.page_end}. {kind})"
+    return f"{head}\n{p.text}"
 
 
 def _file_for(url: str) -> str:
@@ -96,23 +106,58 @@ def retrieve(mode: str, messages: list[dict], project: dict) -> tuple[Route | No
 
 def build_request(mode: str, model_key: str, messages: list[dict], project: dict,
                   passages: list[Passage]) -> dict:
+    """Arguments for bedrock.converse / converse_stream. Source n here is source n in the UI."""
     template = {"none": SYSTEM_NONE, "naive": SYSTEM_NAIVE}.get(mode, SYSTEM_GROUNDED)
-    system = template.format(project=proj.describe(project))
-    history = [{"role": m["role"], "content": _text(m["content"])[:config.MAX_MESSAGE_CHARS]}
-               for m in messages[:-1][-config.MAX_HISTORY_MESSAGES:]
-               if m["role"] in ("user", "assistant") and _text(m["content"]).strip()]
-    while history and history[0]["role"] != "user":      # a trimmed history must start with the user
-        history.pop(0)
+    system = template.format(project=proj.describe(project), cite=CITE_RULE)
+    turns = [{"role": m["role"], "content": _text(m["content"])[:config.MAX_MESSAGE_CHARS]}
+             for m in messages[:-1][-config.MAX_HISTORY_MESSAGES:]
+             if m["role"] in ("user", "assistant") and _text(m["content"]).strip()]
     question = _text(messages[-1]["content"])[:config.MAX_MESSAGE_CHARS]
-    content: list[dict] = [_document(p, plain=(mode == "naive")) for p in passages]
-    content.append({"type": "text", "text": question})
-    return {
-        "model": config.ANSWER_MODELS[model_key],
-        "max_tokens": config.MAX_OUTPUT_TOKENS,
-        "system": [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
-        "messages": history + [{"role": "user", "content": content}],
-        "output_config": {"effort": config.ANSWER_EFFORT},
-    }
+    if passages:
+        sources = "\n\n".join(_source_block(i + 1, p, plain=(mode == "naive")) for i, p in enumerate(passages))
+        question = f"Sources:\n\n{sources}\n\nQuestion: {question}"
+    turns.append({"role": "user", "content": question})
+    history: list[dict] = []          # the API needs strict user/assistant alternation, user first
+    for t in turns:
+        if history and history[-1]["role"] == t["role"]:
+            history[-1]["content"] += "\n\n" + t["content"]
+        elif history or t["role"] == "user":
+            history.append(dict(t))
+    return {"model": config.ANSWER_MODELS[model_key], "system": system, "messages": history,
+            "max_tokens": config.MAX_OUTPUT_TOKENS}
+
+
+def split_markers(buffer: str, count: int, final: bool = False) -> tuple[list[dict], str]:
+    """Turn streamed text into events, pulling citation markers out of the prose.
+
+    Returns (events, text still held back). Text after an unclosed "[" is held until the
+    bracket closes, so a marker split across two chunks is still recognised.
+    """
+    events: list[dict] = []
+    pos = 0
+    for m in MARKER.finditer(buffer):
+        if m.start() > pos:
+            events.append({"type": "delta", "text": buffer[pos:m.start()]})
+        cited: list[int] = []
+        for n in (int(x) for x in re.findall(r"\d+", m.group(0))):
+            if 1 <= n <= count and n not in cited:      # a marker for a source that was never given is dropped
+                cited.append(n)
+        if cited:
+            events.append({"type": "cite", "sources": cited})
+        pos = m.end()
+    rest = buffer[pos:]
+    hold = ""
+    if not final:
+        cut = rest.rfind("[")
+        if cut != -1 and "]" not in rest[cut:] and len(rest) - cut <= 40:
+            rest, hold = rest[:cut], rest[cut:]
+    if rest:
+        events.append({"type": "delta", "text": rest})
+    return events, hold
+
+
+def strip_markers(text: str) -> str:
+    return MARKER.sub("", text)
 
 
 async def answer(mode: str, model_key: str, messages: list[dict],
@@ -147,27 +192,21 @@ async def answer(mode: str, model_key: str, messages: list[dict],
     request = build_request(mode, model_key, messages, project, passages)
     usage = {"input_tokens": 0, "output_tokens": 0}
     try:
-        async with bedrock.claude_async().messages.stream(**request) as stream:
-            pending: list[int] = []            # source numbers cited by the current text block
-            async for event in stream:
-                if event.type == "content_block_delta":
-                    if event.delta.type == "text_delta":
-                        yield {"type": "delta", "text": event.delta.text}
-                    elif event.delta.type == "citations_delta":
-                        n = event.delta.citation.document_index + 1
-                        if n not in pending:
-                            pending.append(n)
-                elif event.type == "content_block_stop" and pending:
-                    yield {"type": "cite", "sources": pending}     # passages backing the text just sent
-                    pending = []
-            final = await stream.get_final_message()
-        usage = {"input_tokens": final.usage.input_tokens
-                 + (final.usage.cache_read_input_tokens or 0)
-                 + (final.usage.cache_creation_input_tokens or 0),
-                 "output_tokens": final.usage.output_tokens}
-        if final.stop_reason == "refusal":
+        held = ""
+        stop = ""
+        async for piece in bedrock.converse_stream(**request):
+            if piece.get("done"):
+                usage = {"input_tokens": piece["input_tokens"], "output_tokens": piece["output_tokens"]}
+                stop = piece["stop_reason"]
+                continue
+            events, held = split_markers(held + piece["text"], len(passages))
+            for event in events:
+                yield event
+        for event in split_markers(held, len(passages), final=True)[0]:
+            yield event
+        if stop == "content_filtered":
             yield {"type": "delta", "text": "\n\nThe model declined to answer this request."}
-        elif final.stop_reason == "max_tokens":
+        elif stop == "max_tokens":
             yield {"type": "delta", "text": "\n\n_(Answer cut off at the length limit.)_"}
     except Exception as exc:                    # surface a readable error in the chat
         yield {"type": "error", "text": f"The model call failed: {type(exc).__name__}: {str(exc)[:300]}"}

@@ -20,7 +20,6 @@ new StratumStack(app, "Stratum", {
   adminName: String(app.node.tryGetContext("adminName") ?? "Admin"),
   guestEmail: required("guestEmail"),
   guestName: String(app.node.tryGetContext("guestName") ?? "Guest"),
-  enableFable: String(app.node.tryGetContext("enableFable") ?? "false") === "true",
   monthlyBudgetUsd: Number(app.node.tryGetContext("monthlyBudgetUsd") ?? 50),
   dailyTokenLimit: Number(app.node.tryGetContext("dailyTokenLimit") ?? 3_000_000),
   instanceType: String(app.node.tryGetContext("instanceType") ?? "t4g.medium"),

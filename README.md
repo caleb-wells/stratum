@@ -31,7 +31,7 @@ Three real differences in the loaded documents show what is at stake:
 
 1. **The regulation is data, not prose.** Every passage is stored with its regulation, document,
    section path, page and source link. The same header is embedded with the text.
-2. **A project maps sites to regulations.** A small routing step (Claude Haiku) reads the
+2. **A project maps sites to regulations.** A small routing step (Amazon Nova 2 Lite) reads the
    question and decides which regulations it concerns: "Site B" resolves to Fruit Heights;
    "compare the sites" resolves to all three.
 3. **One search per regulation, behind a hard filter.** A Draper passage cannot be returned
@@ -45,10 +45,12 @@ Three real differences in the loaded documents show what is at stake:
 6. **Tables are parsed as tables.** Plain PDF text extraction scrambled Draper's setback table
    (values landed on the wrong rows). Cells are read individually and written as
    self-describing rows.
-7. **Quote-level citations.** Passages go to Claude as separate cited documents, and the
-   statements it cites link to the passage they came from. Citation is done by the model, so
-   an uncited sentence is possible. The prompt tells it to say so when a regulation is
-   silent instead of borrowing from a neighbour; it did in all four trap questions below.
+7. **Citations by source number.** Each passage is given to the model under a marker such
+   as `[S3]`, and it is told to put the marker after each statement it takes from that
+   passage. The app turns each marker into a chip that opens the source PDF at that page.
+   The model places the markers, so a citation points at a passage, not at an exact quote,
+   and an uncited or mis-cited sentence is possible. The prompt tells it to say so when a
+   regulation is silent instead of borrowing from a neighbour.
 
 ```
 Browser -> Caddy (HTTPS) -> Chainlit app (login, saved chats, mode picker)
@@ -58,17 +60,20 @@ Browser -> Caddy (HTTPS) -> Chainlit app (login, saved chats, mode picker)
                           RAG API (FastAPI, private)
              +-----------------+--------------------+
              v                 v                    v
-      Router (Haiku)   Postgres + pgvector    Amazon Bedrock
-                       vectors, keywords,     Claude Opus 5.5 / Fable 5.2,
-                       metadata filters       Titan embeddings, Cohere Rerank
+      Router           Postgres + pgvector    Amazon Bedrock
+                       vectors, keywords,     Amazon Nova Pro (answers),
+                       metadata filters       Nova 2 Lite (routing),
+                                              Titan embeddings, Cohere Rerank
 ```
 
-Fable 5.2 is supported in the code but switched off in the deployed site, which answers with
-Opus 5.5.
+The hosted site answers with Amazon Nova Pro. It was built and evaluated with Claude Opus 5.5
+and Haiku 5.5, and was moved to Nova on 2026-11-28 when Claude stopped being available on
+the AWS account. The [results](#results) below are from the Claude version; the Nova version
+has not been evaluated yet, and its answers are likely to be weaker.
 
 ## Try the comparison yourself
 
-All three setups answer with the same Claude model, so any difference in the answers comes
+All three setups answer with the same model, so any difference in the answers comes
 from how the documents are found and handed to it.
 
 1. Sign in and open the picker at the top left of the chat. It lists:
@@ -97,6 +102,9 @@ another, a general value offered where the code is silent, or a code reported as
 when it is loaded.
 
 ## Results
+
+These results are from the earlier Claude version (Opus 5.5 answering, with quote-level
+citations from the Claude API). They do not describe the Nova version now hosted.
 
 The set is 19 questions written from the source text: single-regulation facts,
 cross-regulation comparisons, "trap" questions where the right answer is "not specified
@@ -180,7 +188,7 @@ in the source; where a code says nothing, the cell records that. At answer time 
 step picks which cells the question touches, and those are read from the file and sent with
 the searched passages.
 
-What is and is not checked: the extraction is done by Claude. Only the quote is checked
+What is and is not checked: the extraction was done by Claude Opus 5.5, before the move to Nova, and the file has not been regenerated. Only the quote is checked
 automatically. The one-sentence summary in each cell is the model's wording, and a "not
 specified" cell is the model's reading of the full text with nothing to check it against.
 None of it has been reviewed by a licensed engineer.

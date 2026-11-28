@@ -16,21 +16,17 @@ import httpx
 
 API_URL = os.getenv("RAG_API_URL", "http://rag-api:8000")
 API_KEY = os.getenv("RAG_API_KEY", "")
-ENABLE_FABLE = os.getenv("ENABLE_FABLE", "false").lower() == "true"
+ANSWER_MODEL = os.getenv("ANSWER_MODEL", "nova-pro")      # all three setups use the same model
 
 # name shown in the picker -> (retrieval mode, answer model, description)
 PROFILES: dict[str, tuple[str, str, str]] = {
-    "Stratum · Opus 5.5": ("scoped", "opus",
-        "Answers from each site's own local code, with sources. Claude Opus 5.5."),
-    "Stratum · Fable 5.2": ("scoped", "fable",
-        "The same approach, answered by Claude Fable 5.2."),
-    "Baseline · Naive RAG": ("naive", "opus",
+    "Stratum": ("scoped", ANSWER_MODEL,
+        "Answers from each site's own local code, with sources."),
+    "Baseline · Naive RAG": ("naive", ANSWER_MODEL,
         "For comparison: searches all the documents at once."),
-    "Baseline · No retrieval": ("none", "opus",
+    "Baseline · No retrieval": ("none", ANSWER_MODEL,
         "For comparison: no documents, model knowledge only."),
 }
-if not ENABLE_FABLE:
-    PROFILES.pop("Stratum · Fable 5.2")
 DEFAULT_PROFILE = next(iter(PROFILES))
 
 STARTERS = [

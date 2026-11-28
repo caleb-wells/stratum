@@ -26,10 +26,11 @@ import yaml
 
 sys.path.insert(0, "/srv/services/rag-api")
 from app import bedrock, config, db, project as proj  # noqa: E402
-from app.generate import build_request, retrieve       # noqa: E402
+from app.generate import build_request, retrieve, strip_markers       # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 MODES = ["none", "naive", "scoped"]
+MODEL = config.DEFAULT_ANSWER_MODEL          # answers and grading; override with --model
 LABELS = {"none": "No retrieval", "naive": "Naive RAG (one pooled search)",
           "scoped": "Stratum (one search per regulation)"}
 
@@ -56,22 +57,19 @@ async def ask(mode: str, question: str, project: dict) -> dict:
     messages = [{"role": "user", "content": question}]
     started = time.monotonic()
     route, passages = await asyncio.to_thread(retrieve, mode, messages, project)
-    request = build_request(mode, "opus", messages, project, passages)
-    resp = await bedrock.claude_async().messages.create(**request)
-    text = "".join(b.text for b in resp.content if b.type == "text")
-    return {"answer": text, "passages": passages,
-            "tokens_in": resp.usage.input_tokens + (resp.usage.cache_read_input_tokens or 0)
-                         + (resp.usage.cache_creation_input_tokens or 0),
-            "tokens_out": resp.usage.output_tokens,
+    request = build_request(mode, MODEL, messages, project, passages)
+    resp = await asyncio.to_thread(lambda: bedrock.converse(**request))
+    return {"answer": strip_markers(resp["text"]), "passages": passages,
+            "fallback": bool(route and route.fallback),      # the router failed and every code was searched
+            "tokens_in": resp["input_tokens"], "tokens_out": resp["output_tokens"],
             "seconds": round(time.monotonic() - started, 1)}
 
 
 async def grade(question: str, gold: str, answer: str) -> dict:
-    resp = await bedrock.claude_async().messages.create(
-        model=config.ANSWER_MODELS["opus"], max_tokens=2000,
-        output_config={"effort": "low"},
-        messages=[{"role": "user", "content": JUDGE.format(question=question, gold=gold, answer=answer)}])
-    text = "".join(b.text for b in resp.content if b.type == "text")
+    resp = await asyncio.to_thread(lambda: bedrock.converse(
+        config.ANSWER_MODELS[MODEL], "",
+        [{"role": "user", "content": JUDGE.format(question=question, gold=gold, answer=answer)}], 2000))
+    text = resp["text"]
     try:
         return json.loads(re.search(r"\{.*\}", text, re.S).group(0))
     except Exception:
@@ -94,7 +92,7 @@ async def run_one(q: dict, mode: str, project: dict, sem: asyncio.Semaphore) -> 
     return {"id": q["id"], "kind": q["kind"], "mode": mode, "question": q["question"], "gold": q["gold"],
             "answer": out["answer"], "correct": bool(verdict.get("correct")),
             "contaminated": bool(verdict.get("contaminated")), "reason": verdict.get("reason", ""),
-            "retrieval_hit": hit,
+            "retrieval_hit": hit, "router_fallback": out["fallback"],
             "passages": [f"{p.jurisdiction}: {'matrix: ' + p.matrix if p.matrix else p.section_path}" for p in out["passages"]],
             "tokens_in": out["tokens_in"], "tokens_out": out["tokens_out"], "seconds": out["seconds"]}
 
@@ -128,26 +126,30 @@ def report(rows: list[dict]) -> str:
 
 
 async def main() -> None:
+    global MODEL
     ap = argparse.ArgumentParser()
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--concurrency", type=int, default=3)
     ap.add_argument("--modes", default=",".join(MODES), help="comma-separated subset of: " + ", ".join(MODES))
-    ap.add_argument("--only", default="", help="run a single question id")
+    ap.add_argument("--only", default="", help="comma-separated question ids")
+    ap.add_argument("--model", default=MODEL, choices=sorted(config.ANSWER_MODELS))
+    ap.add_argument("--out", default="results", help="file stem under eval/results/")
     args = ap.parse_args()
     questions = yaml.safe_load((HERE / "questions.yaml").read_text())["questions"]
     if args.limit:
         questions = questions[:args.limit]
     if args.only:
-        questions = [q for q in questions if q["id"] == args.only]
+        questions = [q for q in questions if q["id"] in args.only.split(",")]
+    MODEL = args.model
     modes = [m for m in MODES if m in args.modes.split(",")]
     project = proj.load()
     sem = asyncio.Semaphore(args.concurrency)
     rows = await asyncio.gather(*(run_one(q, m, project, sem) for q in questions for m in modes))
     out = HERE / "results"
     out.mkdir(exist_ok=True)
-    (out / "results.json").write_text(json.dumps(rows, indent=2))
+    (out / f"{args.out}.json").write_text(json.dumps(rows, indent=2))
     table = report(rows)
-    (out / "results.md").write_text(table)
+    (out / f"{args.out}.md").write_text(table)
     print(table)
     print(f"total tokens: in {sum(r['tokens_in'] for r in rows):,}  out {sum(r['tokens_out'] for r in rows):,}")
     db.pool().close()

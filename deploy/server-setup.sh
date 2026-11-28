@@ -102,7 +102,7 @@ for i in $(seq 1 30); do dc exec -T rag-api python -c "import urllib.request;url
 dc exec -T rag-api python -W ignore -m app.ingest.cli load
 dc exec -T rag-api python -W ignore -m app.ingest.cli verify
 # one real model call through the instance role, so a permissions problem shows up here
-dc exec -T rag-api python -c "from app import bedrock, config; r = bedrock.claude().messages.create(model=config.ROUTER_MODEL, max_tokens=20, messages=[{'role':'user','content':'Reply with: ok'}]); print('bedrock ok:', r.stop_reason)"
+dc exec -T rag-api python -c "from app import bedrock, config; r = bedrock.converse(config.ROUTER_MODEL, '', [{'role':'user','content':'Reply with: ok'}], 20); print('bedrock ok:', r['stop_reason'])"
 
 # --- prove no public-facing container can reach instance credentials. Fails closed:
 # only an explicit BLOCKED from a probe that really ran counts as a pass.
