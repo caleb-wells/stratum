@@ -155,6 +155,7 @@ async def answer(message: cl.Message):
     step: cl.Step | None = None
     sources: dict[int, dict] = {}
     elements: dict[str, cl.Pdf] = {}
+    shown: list[str] = []
     text = ""
 
     try:
@@ -190,6 +191,8 @@ async def answer(message: cl.Message):
                         if reply is None:
                             reply = cl.Message(content="")
                         text += event["text"]
+                        if event["text"].strip():
+                            shown = []
                         await reply.stream_token(event["text"])
                     elif kind == "cite":
                         # one chip per cited passage; clicking it opens the source PDF at that page
@@ -202,8 +205,12 @@ async def answer(message: cl.Message):
                             if label not in elements:
                                 elements[label] = cl.Pdf(name=label, url=f"/public/sources/{s['file']}",
                                                          page=s["pages"][0], display="side")
-                            if label not in labels:
+                            # `shown` holds the chips since the last words of the answer: two sources
+                            # can share a label (a key value and the passage it came from), and
+                            # back-to-back markers would otherwise repeat the same chip
+                            if label not in labels and label not in shown:
                                 labels.append(label)
+                        shown += labels
                         if labels and reply is not None:
                             chips = " " + " ".join(labels)
                             text += chips
