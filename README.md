@@ -66,17 +66,20 @@ Browser -> Caddy (HTTPS) -> Chainlit app (login, saved chats, mode picker)
                                               Titan embeddings, Cohere Rerank
 ```
 
-The hosted site answers with Amazon Nova Pro. It was built and evaluated with Claude Opus 5.5
-and Haiku 5.5, and was moved to Nova on 2026-11-28 when Claude stopped being available on
-the AWS account. The [results](#results) below are from the Claude version; the Nova version
-has not been evaluated yet, and its answers are likely to be weaker.
+There is no hosted copy any more: the demo site was taken down on 2026-12-01. To use Stratum,
+run it yourself as described under [Running it](#running-it).
+
+The code answers with Amazon Nova Pro. It was built and evaluated with Claude Opus 5.5 and
+Haiku 5.5, and was moved to Nova on 2026-11-28 when Claude stopped being available on the AWS
+account. The [results](#results) below are from the Claude version; the Nova version has not
+been evaluated, and its answers are likely to be weaker.
 
 ## Try the comparison yourself
 
 All three setups answer with the same model, so any difference in the answers comes
 from how the documents are found and handed to it.
 
-1. Sign in and open the picker at the top left of the chat. It lists:
+1. Sign in to your running copy and open the picker at the top left of the chat. It lists:
    - **Stratum** - the design above.
    - **Baseline · Naive RAG** - one pooled search on the raw question, generic prompt.
    - **Baseline · No retrieval** - the model's memory only.
@@ -104,7 +107,7 @@ when it is loaded.
 ## Results
 
 These results are from the earlier Claude version (Opus 5.5 answering, with quote-level
-citations from the Claude API). They do not describe the Nova version now hosted.
+citations from the Claude API). They do not describe the Nova version now in the code.
 
 The set is 19 questions written from the source text: single-regulation facts,
 cross-regulation comparisons, "trap" questions where the right answer is "not specified
